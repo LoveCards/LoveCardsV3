@@ -22,6 +22,7 @@ import {
   recordHistoryItem,
   removeSavedItem,
   sendMessage,
+  listMessages,
 } from '../services/community-service.js';
 
 describe('community SDK adapter', () => {
@@ -157,6 +158,16 @@ describe('community SDK adapter', () => {
     expect(draftSummary({ content: '', payload: { publishType: 'video' } })).toBe('视频草稿');
     expect(draftSummary({ content: '   ', payload: { publishType: 'image' } })).toBe('图文草稿');
     expect(draftSummary({ content: '', payload: { kind: 'gallery' } })).toBe('图文草稿');
+  });
+
+  it('passes history cursors untouched to the current conversation SDK endpoint', async () => {
+    const list = vi.fn().mockResolvedValue({ data: [{ id: 3 }], next_cursor: '2', has_more: true });
+    sdk.getSdkClient.mockReturnValue({ messages: { list } });
+
+    await expect(listMessages(31, { cursor: '9007199254740993' })).resolves.toEqual({
+      items: [{ id: 3 }], nextCursor: '2', hasMore: true,
+    });
+    expect(list).toHaveBeenCalledWith(31, { cursor: '9007199254740993' });
   });
 
   it('sends the message idempotency fields required by the SDK contract', async () => {

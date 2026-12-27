@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../app/providers.jsx';
 import { getUserFacingError } from '../../app/user-facing-error.js';
@@ -9,6 +9,7 @@ import { ensureClientMessageId, listConversations, listMessages, sendMessage } f
 import { getCommunicationRuntime, SIGNAL_MESSAGES } from '../../services/communication-runtime.js';
 import { Button, ChatComposer, ChatComposerInput, ChatSendButton, Icon, IconButton, useToast } from '../../ui/index.js';
 import { conversationIdOf, conversationRecipientOf, formatMessageTime, reportableMessageId } from './message-utils.js';
+import { prependMessagePage, reconcileLatestMessagePage } from './message-history.js';
 
 export function conversationPeerOf(item, currentUserId) {
   if (!item) return null;
@@ -48,13 +49,36 @@ export function ConversationThreadSkeleton({ standalone = false }) {
   </section>;
 }
 
-export function ConversationPanel({ conversationId, initialRecipientId = null, standalone = false }) {
+function conversationAccessLost(error) {
+  return [401, 403, 404].includes(Number(error?.status));
+}
+
+function captureMessageViewport(node) {
+  if (!node) return null;
+  const top = node.getBoundingClientRect().top;
+  const anchor = [...node.querySelectorAll('[data-message-key]')].find((row) => row.getBoundingClientRect().bottom > top);
+  return {
+    atBottom: node.scrollHeight - node.scrollTop - node.clientHeight < 32,
+    key: anchor?.dataset.messageKey,
+    offset: anchor ? anchor.getBoundingClientRect().top - top : 0,
+    scrollTop: node.scrollTop,
+  };
+}
+
+export function ConversationPanel(props) {
   const auth = useAuth();
+  // 会话或登录用户变化后不复用已加载的私信历史。
+  return <ConversationPanelContent key={JSON.stringify([props.conversationId, auth.session?.uid])} {...props} auth={auth} />;
+}
+
+function ConversationPanelContent({ conversationId, initialRecipientId = null, standalone = false, auth }) {
   const toast = useToast();
   const currentUserId = auth.session?.uid;
   const numericId = Number(conversationId);
   const validId = Number.isInteger(numericId) && numericId > 0;
-  const [state, setState] = useState({ status: 'loading', items: [], error: null });
+  const [state, setState] = useState({ status: 'loading', items: [], error: null, nextCursor: null, hasMore: false, loadedOlder: false });
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyFailure, setHistoryFailure] = useState(null);
   const [peer, setPeer] = useState(null);
   const [recipientId, setRecipientId] = useState(() => /^\d{12}$/.test(String(initialRecipientId || '')) ? String(initialRecipientId) : null);
   const [body, setBody] = useState('');
@@ -63,6 +87,8 @@ export function ConversationPanel({ conversationId, initialRecipientId = null, s
   const [reportTargetId, setReportTargetId] = useState(null);
   const threadRef = useRef(null);
   const loadRequestRef = useRef(0);
+  const historyRequestRef = useRef(null);
+  const viewportRef = useRef(null);
   const sendingRef = useRef(false);
 
   const load = useCallback(async ({ background = false } = {}) => {
@@ -78,14 +104,25 @@ export function ConversationPanel({ conversationId, initialRecipientId = null, s
       const fromMessages = messages.items.map((item) => item.sender_uid).find((uid) => /^\d{12}$/.test(String(uid || '')) && String(uid) !== currentUserId);
       setPeer(nextPeer);
       setRecipientId((current) => current || nextPeer?.recipientId || fromMessages || null);
-      setState({ status: 'success', items: [...messages.items].sort((a, b) => Number(a.id || 0) - Number(b.id || 0)), error: null });
+      setState((current) => ({ ...reconcileLatestMessagePage(background ? current : null, messages), status: 'success', error: null }));
       setPending((current) => current.filter((item) => !messages.items.some((row) => row.client_message_id === item.client_message_id)));
     } catch (error) {
       if (requestId !== loadRequestRef.current) return;
-      setState((current) => ({ ...current, status: current.status === 'success' ? 'success' : 'error', error }));
+      if (conversationAccessLost(error)) {
+        viewportRef.current = null;
+        historyRequestRef.current = null;
+        setHistoryLoading(false);
+        setPending([]);
+        setState({ status: 'error', items: [], error, nextCursor: null, hasMore: false, loadedOlder: false });
+      } else {
+        setState((current) => ({ ...current, status: current.status === 'success' ? 'success' : 'error', error }));
+      }
     }
   }, [auth.isAuthenticated, auth.session?.uid, numericId, validId]);
-  useEffect(() => { if (auth.status === 'ready' && auth.isAuthenticated && validId) void load(); }, [auth.isAuthenticated, auth.status, load, validId]);
+  useEffect(() => {
+    if (auth.status === 'ready' && auth.isAuthenticated && validId) void load();
+  }, [auth.isAuthenticated, auth.status, load, validId]);
+  useEffect(() => () => { loadRequestRef.current += 1; historyRequestRef.current = null; }, []);
   useEffect(() => {
     if (!auth.isAuthenticated || !validId) return undefined;
     const runtime = getCommunicationRuntime();
@@ -93,6 +130,37 @@ export function ConversationPanel({ conversationId, initialRecipientId = null, s
     void runtime.start();
     return () => unsubscribe();
   }, [auth.isAuthenticated, load, validId]);
+
+  const loadOlder = async () => {
+    const cursor = state.nextCursor;
+    if (!auth.isAuthenticated || !validId || !state.hasMore || !cursor || historyRequestRef.current) return;
+    const request = { cursor };
+    historyRequestRef.current = request;
+    setHistoryLoading(true);
+    setHistoryFailure(null);
+    try {
+      const page = await listMessages(numericId, { cursor });
+      if (historyRequestRef.current !== request) return;
+      if (page.hasMore && (!page.nextCursor || page.nextCursor === cursor)) throw new Error('SDK 契约错误：私信历史游标未推进。');
+      setState((current) => prependMessagePage(current, page, cursor));
+    } catch (error) {
+      if (historyRequestRef.current === request) {
+        if (conversationAccessLost(error)) {
+          viewportRef.current = null;
+          loadRequestRef.current += 1;
+          setPending([]);
+          setState({ status: 'error', items: [], error, nextCursor: null, hasMore: false, loadedOlder: false });
+        } else {
+          setHistoryFailure({ cursor, error });
+        }
+      }
+    } finally {
+      if (historyRequestRef.current === request) {
+        historyRequestRef.current = null;
+        setHistoryLoading(false);
+      }
+    }
+  };
 
   const transmit = async (message) => {
     if (!recipientId || sendingRef.current) return;
@@ -115,6 +183,7 @@ export function ConversationPanel({ conversationId, initialRecipientId = null, s
     const value = body.trim();
     if (!value || !recipientId || sendingRef.current) return;
     const message = { client_message_id: ensureClientMessageId(''), body: value, sender_uid: auth.session?.uid, status: 'sending', created_at: new Date().toISOString() };
+    viewportRef.current = null;
     setPending((current) => [...current, message]);
     setBody('');
     await transmit(message);
@@ -125,17 +194,20 @@ export function ConversationPanel({ conversationId, initialRecipientId = null, s
       .map((item) => ({ item, reportId: null })),
   ], [currentUserId, pending, state.items]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = threadRef.current;
-    if (!node || state.status !== 'success') return undefined;
-    const scrollToLatest = () => { node.scrollTop = node.scrollHeight; };
-    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-      const frame = window.requestAnimationFrame(scrollToLatest);
-      return () => window.cancelAnimationFrame(frame);
+    if (!node || state.status !== 'success') return;
+    const previous = viewportRef.current;
+    if (!previous || previous.atBottom) {
+      node.scrollTop = node.scrollHeight;
+    } else {
+      const anchor = [...node.querySelectorAll('[data-message-key]')].find((row) => row.dataset.messageKey === previous.key);
+      node.scrollTop = anchor
+        ? node.scrollTop + anchor.getBoundingClientRect().top - node.getBoundingClientRect().top - previous.offset
+        : previous.scrollTop;
     }
-    scrollToLatest();
-    return undefined;
-  }, [rows.length, state.status]);
+    viewportRef.current = captureMessageViewport(node);
+  }, [rows, state.status, historyLoading, state.hasMore]);
 
   if (!validId) return <ConversationStateBoundary standalone={standalone}><ResourceState status="error" title="会话地址无效" description="请返回私信列表后重新选择会话。" actionLabel="返回私信" onRetry={() => { window.location.href = '/messages'; }} /></ConversationStateBoundary>;
   if (auth.status === 'checking') return <ConversationThreadSkeleton standalone={standalone} />;
@@ -151,11 +223,18 @@ export function ConversationPanel({ conversationId, initialRecipientId = null, s
         <AuthorIdentity author={peer?.title || `会话 ${numericId}`} uid={peer?.uid} handle={peer?.handle} avatarUrl={peer?.avatar} meta={peer?.status} size="md" variant="list" className="message-chat-identity" />
       </header>
       {state.error && <ResourceErrorBanner error={state.error} onRetry={() => void load({ background: true })} />}
-      <section className="message-thread" ref={threadRef} tabIndex={0} aria-label="消息记录" aria-live="polite">
+      {(state.hasMore || state.loadedOlder) && <div className="message-history-controls">
+        {historyFailure?.cursor === state.nextCursor
+          ? <ResourceErrorBanner error={historyFailure.error} onRetry={() => void loadOlder()} />
+          : state.hasMore
+            ? <Button className="message-history-button" type="button" label="加载更早消息" variant="ghost" size="lg" isDisabled={historyLoading || !state.nextCursor} isLoading={historyLoading} onClick={() => void loadOlder()} />
+            : <span className="message-history-end" role="status">已加载全部消息</span>}
+      </div>}
+      <section className="message-thread" ref={threadRef} tabIndex={0} aria-label="消息记录" aria-live="polite" onScroll={() => { viewportRef.current = captureMessageViewport(threadRef.current); }}>
         {rows.length ? rows.map(({ item, reportId }, index) => {
           const own = String(item.sender_uid || '') === String(currentUserId || '');
           const failed = item.status === 'failed';
-          return <article className={`message-bubble${own ? ' is-own' : ''}${failed ? ' is-failed' : ''}`} key={item.id || item.client_message_id || index}>
+          return <article className={`message-bubble${own ? ' is-own' : ''}${failed ? ' is-failed' : ''}`} key={item.id || item.client_message_id || index} data-message-key={String(item.id || item.client_message_id || index)}>
             <p>{item.body || item.content}</p>
             <footer>
               <span>{item.status === 'sending' ? '发送中…' : failed ? item.error : formatMessageTime(item.created_at)}</span>

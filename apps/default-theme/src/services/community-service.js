@@ -215,7 +215,7 @@ export function markNotificationRead(input) {
 export const markAllNotificationsRead = (params) => client().notifications.readAll(params);
 
 export const listConversations = async () => normalizeCollection(await client().messages.conversations());
-export const listMessages = async (conversationId) => normalizeCollection(await client().messages.list(conversationId));
+export const listMessages = async (conversationId, params) => normalizeCollection(await client().messages.list(conversationId, params));
 export function sendMessage({ recipientUid, body, clientMessageId }) {
   const normalizedRecipientUid = String(recipientUid ?? '').trim();
   const normalizedBody = typeof body === 'string' ? body.trim() : '';
