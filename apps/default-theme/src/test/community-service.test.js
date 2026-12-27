@@ -159,6 +159,11 @@ describe('community SDK adapter', () => {
     expect(draftSummary({ content: '', payload: { kind: 'gallery' } })).toBe('图文草稿');
   });
 
+  it.each(['🐈', '𠮷'])('keeps %s intact at the end of a 48-character draft summary', (character) => {
+    const title = '文'.repeat(47) + character;
+    expect(draftSummary({ content: title + '后续正文' })).toBe(title);
+  });
+
   it('sends the message idempotency fields required by the SDK contract', async () => {
     const send = vi.fn().mockResolvedValue({ id: 8 });
     sdk.getSdkClient.mockReturnValue({ messages: { send } });

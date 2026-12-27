@@ -138,6 +138,19 @@ describe('compose media publishing', () => {
     expect(client.files.upload).not.toHaveBeenCalled();
   });
 
+  it('counts Unicode code points for publish and edit limits', async () => {
+    const create = vi.fn().mockResolvedValue({ id: 8 });
+    const update = vi.fn().mockResolvedValue(undefined);
+    sdk.getSdkClient.mockReturnValue({ getToken: vi.fn().mockReturnValue('token'), files: { upload: vi.fn(), delete: vi.fn() }, cards: { create, update } });
+
+    await expect(publishCard({ content: '😀'.repeat(1000), kind: 'text' })).resolves.toEqual({ id: 8 });
+    await expect(publishCard({ content: '😀'.repeat(1001), kind: 'text' })).rejects.toThrow('正文最多 1000 字');
+    await expect(updatePublishedCard({ id: 8, content: '😀'.repeat(1000), kind: 'text' })).resolves.toEqual({ id: 8 });
+    await expect(updatePublishedCard({ id: 8, content: '😀'.repeat(1001), kind: 'text' })).rejects.toThrow('正文最多 1000 字');
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects card content longer than 1000 characters before creating it', async () => {
     const create = vi.fn();
     const client = { getToken: vi.fn().mockReturnValue('token'), files: { upload: vi.fn(), delete: vi.fn() }, cards: { create } };
