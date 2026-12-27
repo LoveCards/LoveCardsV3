@@ -117,6 +117,8 @@ export function CommentThread({ comments = [], focusedCommentId, source, isAuthe
     for (const item of commentItems) {
       if (!item.parentId) continue;
       const key = rootIdFor(item, commentById);
+      // 父评论未加载时该回复已作为临时根节点渲染，不能再作为自己的子回复。
+      if (key === item.id) continue;
       grouped.set(key, [...(grouped.get(key) || []), item]);
     }
     return grouped;

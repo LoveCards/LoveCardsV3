@@ -65,6 +65,26 @@ describe('comment thread surface', () => {
     expect(readOnly).not.toContain('删除评论');
   });
 
+  it('renders a reply whose parent is outside the loaded page only once', () => {
+    const orphan = { ...comments[1], id: 10, parentId: 999, content: '父评论不在当前页的可见回复' };
+    const html = renderThread({ comments: [orphan], focusedCommentId: '10', source: 'live', isAuthenticated: false }, '/post/42/thread/10');
+
+    expect(html.match(/id="comment-10"/g)).toHaveLength(1);
+    expect(html.match(/父评论不在当前页的可见回复/g)).toHaveLength(1);
+    expect(html.match(/aria-current="true"/g)).toHaveLength(1);
+    expect(html).not.toContain('comment-thread-replies');
+  });
+
+  it('counts only actual descendants of a temporary root in reply pagination', () => {
+    const orphan = { ...comments[1], id: 10, parentId: 999, content: '临时根回复' };
+    const children = [13, 12, 11].map((id) => ({ ...comments[1], id, parentId: 10, content: `后续回复 ${id}` }));
+    const html = renderThread({ comments: [...children, orphan], source: 'live', isAuthenticated: false });
+
+    expect(html.match(/id="comment-10"/g)).toHaveLength(1);
+    for (const { id } of children) expect(html.match(new RegExp(`id="comment-${id}"`, 'g'))).toHaveLength(1);
+    expect(html).not.toContain('查看其余 1 条回复');
+  });
+
   it('marks a deep-linked reply as the current discussion target', () => {
     const html = renderThread({ comments, focusedCommentId: '2', source: 'live', isAuthenticated: true, canComment: true, viewerId: 9, onSubmitComment: vi.fn(), onLogin: vi.fn(), onOpenEdit: vi.fn(), onRequestDelete: vi.fn(), onCopy: vi.fn() });
     expect(html).toContain('id="comment-2"');
