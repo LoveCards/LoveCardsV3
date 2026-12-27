@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { NotificationItem, NotificationListSkeleton } from '../pages/community/NotificationItem.jsx';
+import { notificationDateGroup } from '../pages/community/notification-model.js';
 
 const FIXED_TIME = '2026-08-21T08:30:00.000Z';
 
@@ -115,6 +116,21 @@ describe('notification item', () => {
     expect(read).toContain('<span class="sr-only">已读通知：</span>');
     expect(read).toContain('notification-copy is-static');
     expect(read).not.toContain('<button');
+  });
+
+  it('renders an absolute date for an older notification in the earlier group', () => {
+    vi.useFakeTimers();
+    try {
+      const now = new Date(2026, 11, 27, 9);
+      vi.setSystemTime(now);
+      const timestamp = new Date(2026, 11, 25, 23);
+      const item = notification({ created_at: timestamp.toISOString() });
+      const dateLabel = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(timestamp);
+      expect(notificationDateGroup(item.created_at, now)).toBe('更早');
+      expect(render(<NotificationItem item={item} />)).toContain(`<small class="notification-time">${dateLabel}</small>`);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('renders a matching status skeleton with the requested row count', () => {
