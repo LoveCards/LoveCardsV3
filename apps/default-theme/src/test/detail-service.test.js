@@ -104,4 +104,51 @@ describe('detail comment service', () => {
     expect(result.comments).toEqual([]);
     expect(result.commentsError).toBe(error);
   });
+  it.each(['not found', 'server error'])('discards a stale card %s after navigation', async (outcome) => {
+    const controller = new AbortController();
+    const pending = Promise.withResolvers();
+    const client = { cards: { get: vi.fn().mockReturnValue(pending.promise) } };
+    sdk.getSdkClient.mockReturnValue(client);
+
+    const result = loadDetail({ id: '50', signal: controller.signal });
+    controller.abort();
+    pending.reject(Object.assign(new Error('旧卡片请求失败'), { status: outcome === 'not found' ? 404 : 500 }));
+
+    await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it.each(['comments failure', 'invalid comments', 'focused comment failure', 'history pending'])(
+    'discards stale detail data after navigation during %s',
+    async (outcome) => {
+      const controller = new AbortController();
+      const pending = Promise.withResolvers();
+      const client = {
+        getToken: vi.fn(() => 'token'),
+        cards: { get: vi.fn().mockResolvedValue({ id: 50, user_id: 1, data: {}, content: '旧卡片正文', pictures: [], tags: [] }) },
+        comments: {
+          cardList: vi.fn().mockResolvedValue({ data: [] }),
+          get: vi.fn().mockResolvedValue({ id: 9, card_id: 50, user_id: 1, content: '评论' }),
+        },
+        library: { history_record: vi.fn().mockResolvedValue(undefined) },
+      };
+      const outstanding = outcome === 'history pending'
+        ? client.library.history_record
+        : outcome === 'focused comment failure'
+          ? client.comments.get
+          : client.comments.cardList;
+      outstanding.mockReturnValue(pending.promise);
+      sdk.getSdkClient.mockReturnValue(client);
+
+      const result = loadDetail({ id: '50', commentId: outcome === 'focused comment failure' ? '9' : undefined, signal: controller.signal });
+      await vi.waitFor(() => expect(outstanding).toHaveBeenCalledOnce());
+      if (outcome === 'history pending') await vi.waitFor(() => expect(client.comments.cardList).toHaveBeenCalledOnce());
+      controller.abort();
+      if (outcome === 'history pending') pending.resolve(undefined);
+      else if (outcome === 'invalid comments') pending.resolve({});
+      else pending.reject(Object.assign(new Error('旧评论请求失败'), { status: 500 }));
+
+      await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+    },
+  );
+
 });

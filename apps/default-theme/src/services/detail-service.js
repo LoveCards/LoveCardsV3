@@ -79,7 +79,17 @@ export function getDetailSnapshot(id) {
   return { source: 'loading', card: null, comments: [], commentCoverage: { loaded: 0, total: 0, complete: true } };
 }
 
-export async function loadDetail({ id, commentId, signal }) {
+export async function loadDetail(params) {
+  const { signal } = params;
+  try {
+    return await loadDetailData(params);
+  } finally {
+    // 包含评论降级、404 与浏览历史等待在内的所有完成路径都必须检查请求是否过期。
+    signal?.throwIfAborted();
+  }
+}
+
+async function loadDetailData({ id, commentId, signal }) {
   const snapshot = getDetailSnapshot(id);
   if (snapshot.source !== 'loading') return snapshot;
   const numericId = Number(id);
