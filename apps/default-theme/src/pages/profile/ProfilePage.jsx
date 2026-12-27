@@ -12,6 +12,7 @@ import { ProfileContentTabs } from './ProfileContentTabs.jsx';
 import { Avatar, Icon } from '../../ui/icons.jsx';
 import { ActionMenu, FileInput, FormDialog, ScopedBanner, useToast } from '../../ui/interaction.jsx';
 import { ProfileCardFeed, ProfileCardFeedSkeleton } from '../../components/ProfileCardFeed.jsx';
+import { normalizeAuthorUid } from '../../components/AuthorIdentity.jsx';
 import { ProfileShell } from '../../components/ProfileShell.jsx';
 import { buildProfileMetadata, formatProfileCount, ProfileIdentitySkeleton, ProfileIdentitySurface } from '../../components/ProfileIdentitySurface.jsx';
 import { Button, ConfirmActionDialog, FieldStatus } from '../../ui/index.js';
@@ -435,13 +436,23 @@ export function ProfilePage({ initialSection = 'content' }) {
   };
 
   const shareProfile = useCallback(async () => {
+    const uid = normalizeAuthorUid(profileUser?.uid);
+    if (!uid) {
+      toast({ body: '暂时无法分享主页。', type: 'error', uniqueID: 'profile-share-error' });
+      return;
+    }
     try {
-      if (navigator.share) await navigator.share({ title: document.title, url: window.location.href });
-      else if (navigator.clipboard) { await navigator.clipboard.writeText(window.location.href); toast({ body: '主页链接已复制。', uniqueID: 'profile-share' }); }
+      const url = new URL(`/user/${uid}`, window.location.origin).href;
+      if (navigator.share) {
+        await navigator.share({ title: document.title, url });
+      } else {
+        await navigator.clipboard.writeText(url);
+        toast({ body: '主页链接已复制。', uniqueID: 'profile-share' });
+      }
     } catch (error) {
       if (error?.name !== 'AbortError') toast({ body: '暂时无法分享主页。', type: 'error', uniqueID: 'profile-share-error' });
     }
-  }, [toast]);
+  }, [profileUser?.uid, toast]);
 
   useEffect(() => {
     if (activeTab === 'content' || !data.user || (!designPreview && (!isAuthenticated || !canViewProfile)) || (designPreview && tabRetry === 0)) return undefined;
