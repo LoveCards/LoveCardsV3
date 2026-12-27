@@ -412,7 +412,21 @@ try {
 
     const marker = `theme-e2e-${Date.now()}`
     await page.goto(`${origin}/compose`, { waitUntil: 'networkidle' })
-    await page.getByRole('combobox', { name: '正文' }).fill(marker)
+    const editor = page.getByRole('combobox', { name: '正文' })
+    const contentError = page.locator('.compose-content-error[role="alert"]')
+    const fullText = '文'.repeat(999) + '尾'
+    await editor.fill(fullText)
+    await editor.press('Control+Home')
+    await editor.press('x')
+    await expect(editor).toHaveText(`x${fullText}`)
+    await expect(page.locator('.compose-content-count')).toHaveText('1001 / 1000')
+    await expect(contentError).toContainText('正文最多 1000 字')
+    const fullEmojiText = '😀'.repeat(1000)
+    await editor.fill(fullEmojiText)
+    await expect(editor).toHaveText(fullEmojiText)
+    await expect(page.locator('.compose-content-count')).toHaveText('1000 / 1000')
+    await expect(contentError).toHaveCount(0)
+    await editor.fill(marker)
     await Promise.all([
       page.waitForURL((url) => /^\/post\/\d+$/.test(url.pathname)),
       page.locator('.compose-actions button[type="submit"]').click(),

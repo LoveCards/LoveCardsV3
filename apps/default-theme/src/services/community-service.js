@@ -117,7 +117,8 @@ export function normalizeDraftPayload(value) {
 export function draftSummary(item) {
   const content = String(item?.content || '').trim();
   const firstLine = content.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
-  if (firstLine) return firstLine.slice(0, 48);
+  // 摘要也会随草稿提交，不能把一个字符截成无效的半个代理对。
+  if (firstLine) return Array.from(firstLine).slice(0, 48).join('');
   const payload = normalizeDraftPayload(item?.payload);
   const type = payload.publishType === 'video' ? '视频' : payload.publishType === 'image' || payload.kind === 'gallery' ? '图文' : '随笔';
   return `${type}草稿`;

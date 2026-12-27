@@ -81,7 +81,7 @@ describe('UI integrity', () => {
     expect(composeSource).toContain('payload = { publishType, kind: resolveKind(publishType, nextMedia.length), galleryLayout, tags: nextTags, media: nextMedia, visibility }');
     expect(composeSource).toContain("visibility !== loadedEditVisibilityRef.current ? { visibility } : {}");
     expect(composeSource).not.toContain('普通卡片不设置标题');
-    expect(composeSource).toContain('content.length >= 800');
+    expect(composeSource).toContain('contentLength >= 800');
     expect(composeSource).toContain('<ChatComposerInput');
     expect(composeSource).toContain('triggers={mentionTrigger ? [mentionTrigger] : undefined}');
     expect(composeSource).toContain('pasteAsToken={false}');

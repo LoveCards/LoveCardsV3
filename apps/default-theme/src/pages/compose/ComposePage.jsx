@@ -13,7 +13,7 @@ import { createMentionTrigger, createPreviewMentionAdapter, createSdkMentionAdap
 import { previewCreators } from '../../fixtures/feed-preview.js';
 import { renderMentionCandidateItem } from '../../features/mentions/MentionCandidateItem.jsx';
 import { Button, ChatComposerInput, ConfirmActionDialog, Icon, IconButton, MediaDropzone, ScopedBanner, SegmentedControl, SegmentedControlItem, TextInput, useToast } from '../../ui/index.js';
-import { CARD_CONTENT_MAX_LENGTH } from '../../features/feed/card-constraints.js';
+import { CARD_CONTENT_MAX_LENGTH, countCardContentCodePoints } from '../../features/feed/card-constraints.js';
 import { restoreComposeGalleryLayout } from '../../features/media/gallery-layout.js';
 import { gallerySwipeDirection } from '../../features/media/useGalleryPager.js';
 import { ComposeDialogShell } from './ComposeDialogShell.jsx';
@@ -185,7 +185,7 @@ export function ComposePage({ surface = 'page' }) {
     }
   }, []);
   const handleComposeInputChange = useCallback((value) => {
-    setContent(value.length > CARD_CONTENT_MAX_LENGTH ? value.slice(0, CARD_CONTENT_MAX_LENGTH) : value);
+    setContent(value);
     // Controlled contenteditables may expose the caret as an element boundary
     // immediately after onChange; normalise it before Astryx parses the @.
     normalizeMentionCaret(composeInputRoot.current);
@@ -349,13 +349,15 @@ export function ComposePage({ surface = 'page' }) {
   const mediaOrderChanged = JSON.stringify(orderedMedia.map((entry) => entry.key)) !== JSON.stringify(savedValues.mediaOrder);
   const dirty = currentSignature !== savedSignature;
   const topicList = topicsFrom(tags);
-  const contentError = validationAttempted && (!content.trim() || content.length > CARD_CONTENT_MAX_LENGTH);
-  const contentErrorMessage = !content.trim()
-    ? publishType === 'text' ? '请先写下要分享的内容。' : `${publishTypes[publishType].label}必须填写正文，请补充后再发布。`
-    : `正文最多 ${CARD_CONTENT_MAX_LENGTH} 字，请精简后再发布。`;
-  const contentDescription = content.length >= 800
-    ? `还可输入 ${Math.max(0, CARD_CONTENT_MAX_LENGTH - content.length)} 字。`
-    : `最多 ${CARD_CONTENT_MAX_LENGTH} 字。`;
+  const contentLength = countCardContentCodePoints(content);
+  const contentTooLong = contentLength > CARD_CONTENT_MAX_LENGTH;
+  const contentError = contentTooLong || (validationAttempted && !content.trim());
+  const contentErrorMessage = contentTooLong
+    ? `正文最多 ${CARD_CONTENT_MAX_LENGTH} 字，请精简后再${editMode ? '保存修改' : '发布'}。`
+    : publishType === 'text' ? '请先写下要分享的内容。' : `${publishTypes[publishType].label}必须填写正文，请补充后再发布。`;
+  const contentDescription = contentTooLong
+    ? `已超出 ${contentLength - CARD_CONTENT_MAX_LENGTH} 字。`
+    : contentLength >= 800 ? `还可输入 ${CARD_CONTENT_MAX_LENGTH - contentLength} 字。` : `最多 ${CARD_CONTENT_MAX_LENGTH} 字。`;
   const mediaError = validationAttempted && publishType !== 'text' && mediaCount === 0;
   // 标签创建规则门控：关闭创建时，未知话题在提交前就地拦截（后端仍是最终裁决方）。
   const topicCreationBlocked = topicPolicy !== null && topicPolicy.allowUserCreate === false;
@@ -518,13 +520,7 @@ export function ComposePage({ surface = 'page' }) {
       focusComposeIssue('compose-media', 'button');
       return;
     }
-    if (!content.trim()) {
-      setStatus('idle');
-      setMessage('');
-      focusComposeIssue('compose-content', '[contenteditable="true"]');
-      return;
-    }
-    if (content.length > CARD_CONTENT_MAX_LENGTH) {
+    if (!content.trim() || contentTooLong) {
       setStatus('idle');
       setMessage('');
       focusComposeIssue('compose-content', '[contenteditable="true"]');
@@ -727,7 +723,7 @@ export function ComposePage({ surface = 'page' }) {
               </section>}
 
               <section className="compose-content-field" aria-label="正文编辑">
-                <div className="compose-content-label-row"><div><label className="compose-content-label" htmlFor="compose-content-input">正文<span aria-hidden="true"> *</span></label><p className="compose-content-description" id="compose-content-description">{contentDescription}</p></div><span className={`compose-content-count${content.length >= CARD_CONTENT_MAX_LENGTH ? ' is-limit' : ''}`} aria-live="polite">{content.length} / {CARD_CONTENT_MAX_LENGTH}</span></div>
+                <div className="compose-content-label-row"><div><label className="compose-content-label" htmlFor="compose-content-input">正文<span aria-hidden="true"> *</span></label><p className="compose-content-description" id="compose-content-description">{contentDescription}</p></div><span className={`compose-content-count${contentLength >= CARD_CONTENT_MAX_LENGTH ? ' is-limit' : ''}`} aria-live="polite">{contentLength} / {CARD_CONTENT_MAX_LENGTH}</span></div>
                 <div className={`compose-content-control${contentError ? ' is-error' : ''}`}>
                   <ChatComposerInput
                     id="compose-content-input"

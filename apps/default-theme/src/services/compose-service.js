@@ -1,6 +1,6 @@
 import { getSdkClient, sdkConfigured } from '../app/sdk-client.js';
 import { getRuntimeDataMode } from '../app/runtime-context.js';
-import { CARD_CONTENT_MAX_LENGTH } from '../features/feed/card-constraints.js';
+import { CARD_CONTENT_MAX_LENGTH, countCardContentCodePoints } from '../features/feed/card-constraints.js';
 import { normalizeGalleryLayout } from '../features/media/gallery-layout.js';
 
 export const COMPOSE_IMAGE_MIME_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
@@ -223,7 +223,7 @@ export async function updatePublishedCard({ id, content, tags = [], kind, files 
   const publishKind = resolvePublishKind(kind, [...existingMedia, ...files]);
   const normalizedContent = String(content || '').trim();
   if (!normalizedContent) throw new Error(emptyContentMessage(publishKind));
-  if (normalizedContent.length > CARD_CONTENT_MAX_LENGTH) throw new Error(`正文最多 ${CARD_CONTENT_MAX_LENGTH} 字，请精简后再保存。`);
+  if (countCardContentCodePoints(normalizedContent) > CARD_CONTENT_MAX_LENGTH) throw new Error(`正文最多 ${CARD_CONTENT_MAX_LENGTH} 字，请精简后再保存。`);
   const normalizedTags = [...new Set(tags.map((tag) => String(tag || '').trim().replace(/^#/, '')).filter(Boolean))];
   if (normalizedTags.length > 3) throw new Error('最多添加 3 个话题，请移除多余话题。');
   const cardVisibilityPayload = visibilityPayload(visibility);
@@ -265,7 +265,7 @@ export async function publishCard({ content, tags = [], kind, files = [], file =
   const publishKind = resolvePublishKind(kind, [...existingMedia, ...selectedFiles]);
   const normalizedContent = String(content || '').trim();
   if (!normalizedContent) throw new Error(emptyContentMessage(publishKind));
-  if (normalizedContent.length > CARD_CONTENT_MAX_LENGTH) throw new Error(`正文最多 ${CARD_CONTENT_MAX_LENGTH} 字，请精简后再发布。`);
+  if (countCardContentCodePoints(normalizedContent) > CARD_CONTENT_MAX_LENGTH) throw new Error(`正文最多 ${CARD_CONTENT_MAX_LENGTH} 字，请精简后再发布。`);
   const cardVisibilityPayload = visibilityPayload(visibility);
   validatePublishMedia(publishKind, [...existingMedia.map((item) => ({ type: item.type })), ...selectedFiles]);
   const uploads = [];
