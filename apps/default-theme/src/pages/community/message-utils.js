@@ -62,10 +62,11 @@ export function formatMessageTime(value, now = new Date()) {
   const elapsed = Math.max(0, reference.getTime() - date.getTime());
   const minute = 60 * 1000;
   const hour = 60 * minute;
-  const day = 24 * hour;
   if (elapsed < minute) return '刚刚';
   if (elapsed < hour) return `${Math.max(1, Math.floor(elapsed / minute))} 分钟前`;
-  if (elapsed < day && date.toDateString() === reference.toDateString()) return `${Math.floor(elapsed / hour)} 小时前`;
-  if (elapsed < 2 * day) return `昨天 ${new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' }).format(date)}`;
+  if (date.toDateString() === reference.toDateString()) return `${Math.floor(elapsed / hour)} 小时前`;
+  // 昨天按本地日历日判断，而不是按 48 小时的经过时长判断。
+  const yesterday = new Date(reference.getFullYear(), reference.getMonth(), reference.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) return `昨天 ${new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' }).format(date)}`;
   return new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(date);
 }
