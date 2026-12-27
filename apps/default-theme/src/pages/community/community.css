@@ -692,7 +692,10 @@
   .message-workspace-placeholder strong { color: var(--lc-ink); font-size: .9rem; }
   .message-workspace-placeholder span { max-width: 32ch; font-size: .74rem; line-height: 1.55; }
   .message-workspace-chat { min-height: 0; }
-  .message-workspace-chat .message-thread { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .message-workspace-chat .message-thread { min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; }
+  .message-history-controls { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 2px 12px; border-bottom: 1px solid var(--lc-separator); background: var(--lc-surface); }
+  .message-history-controls .message-history-button { min-height: 44px; }
+  .message-history-end { color: var(--lc-muted); font-size: .8rem; line-height: 1.5; text-align: center; }
   .message-chat-header { flex: 0 0 auto; }
   .message-chat-identity { min-width: 0; }
   .message-chat-back { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--lc-radius-control); }
