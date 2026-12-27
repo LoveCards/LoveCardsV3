@@ -45,7 +45,7 @@ function DiscoveryFeed({ initial, topic, query, sort }) {
   const feedClass = `discovery-feed${topic ? ' is-topic' : ''}`;
   const feedItems = [...data.items, ...more.items];
   const topicName = data.topic?.name || query.replace(/^\d+-(?=.)/, '');
-  const hasMore = !topic && status === 'success' && more.page < Number(data.pagination?.totalPages || 1);
+  const hasMore = status === 'success' && more.page < Number(data.pagination?.totalPages || 1);
 
   const loadMore = async () => {
     if (!hasMore || moreController.current) return;
@@ -53,7 +53,7 @@ function DiscoveryFeed({ initial, topic, query, sort }) {
     moreController.current = controller;
     setMore((current) => ({ ...current, loading: true, error: null }));
     try {
-      const next = await loadDiscovery({ sort, page: more.page + 1, signal: controller.signal });
+      const next = await loadDiscovery({ query, topic, sort, page: more.page + 1, signal: controller.signal });
       if (controller.signal.aborted) return;
       const seen = new Set(feedItems.map((item) => item.id));
       setMore({ items: [...more.items, ...next.items.filter((item) => !seen.has(item.id))], page: next.pagination.currentPage, loading: false, error: null });
