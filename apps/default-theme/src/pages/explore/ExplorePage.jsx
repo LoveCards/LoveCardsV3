@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { browseTaskBack } from '../../app/browse-task-routing.js';
 import { TaskPageHeader } from '../../components/TaskPageHeader.jsx';
 import { AppShell } from '../../layouts/AppShell.jsx';
@@ -17,6 +17,16 @@ const sortOptions = [
   { value: 'liked', label: '最多喜欢' },
   { value: 'discussed', label: '讨论最多' },
 ];
+
+function readTopicSlug(pathname) {
+  // 从原始路径解码一次，避免路由参数将字面 %2F 和斜杠视为同一个值。
+  const segment = pathname.replace(/\/+$/, '').split('/').at(-1);
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
 
 export function canonicalExplorePath({ search = '', hash = '' }) {
   const params = new URLSearchParams(search);
@@ -45,7 +55,7 @@ function DiscoveryFeed({ initial, topic, query, sort }) {
   const feedClass = `discovery-feed${topic ? ' is-topic' : ''}`;
   const feedItems = [...data.items, ...more.items];
   const topicName = data.topic?.name || query.replace(/^\d+-(?=.)/, '');
-  const hasMore = !topic && status === 'success' && more.page < Number(data.pagination?.totalPages || 1);
+  const hasMore = status === 'success' && more.page < Number(data.pagination?.totalPages || 1);
 
   const loadMore = async () => {
     if (!hasMore || moreController.current) return;
@@ -53,7 +63,7 @@ function DiscoveryFeed({ initial, topic, query, sort }) {
     moreController.current = controller;
     setMore((current) => ({ ...current, loading: true, error: null }));
     try {
-      const next = await loadDiscovery({ sort, page: more.page + 1, signal: controller.signal });
+      const next = await loadDiscovery({ query, topic, resolvedTopic: data.topic, sort, page: more.page + 1, signal: controller.signal });
       if (controller.signal.aborted) return;
       const seen = new Set(feedItems.map((item) => item.id));
       setMore({ items: [...more.items, ...next.items.filter((item) => !seen.has(item.id))], page: next.pagination.currentPage, loading: false, error: null });
@@ -90,8 +100,7 @@ export function ExplorePage({ topic = false }) {
   const [params] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const { slug } = useParams();
-  const query = topic ? slug || '' : '';
+  const query = topic ? readTopicSlug(location.pathname) : '';
   const sort = topic ? 'latest' : normalizeDiscoverySort(params.get('sort'));
   const initial = useMemo(() => getDiscoverySnapshot(query, sort), [query, sort]);
   const redirect = !topic && canonicalExplorePath({ search: location.search, hash: location.hash });
