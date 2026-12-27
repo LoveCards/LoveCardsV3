@@ -31,18 +31,16 @@ export function topicHref(topic) {
   return `/topic/${encodeURIComponent(name)}`;
 }
 
-function topicRouteParts(value) {
-  const raw = decodeURIComponent(String(value || ''));
-  const match = raw.match(/^(\d+)(?:-(.*))?$/);
-  return { id: match ? Number(match[1]) : null, name: match?.[2] || raw };
+function topicRouteParts(slug) {
+  const match = slug.match(/^(\d+)(?:-(.*))?$/);
+  return { id: match ? Number(match[1]) : null, name: match?.[2] || slug };
 }
 
-function findTopic(tags, routeValue) {
-  const parts = topicRouteParts(routeValue);
-  const normalized = parts.name.replace(/^#\s*/, '').trim().toLowerCase();
-  return tags.find((tag) => (
-    (parts.id && Number(tag.id) === parts.id) || String(tag.name || '').trim().toLowerCase() === normalized
-  )) || null;
+function findTopic(tags, slug) {
+  const { id, name } = topicRouteParts(slug);
+  const byId = id ? tags.find((tag) => tag.id === id) : null;
+  const normalized = name.replace(/^#\s*/, '').trim().toLowerCase();
+  return byId || tags.find((tag) => tag.name.toLowerCase() === normalized) || null;
 }
 
 function normalizeTopics(tags) {
@@ -83,7 +81,7 @@ async function readWhileActive(request, signal) {
   }
 }
 
-export async function loadDiscovery({ query = '', signal, topic = false, sort = 'latest', page = 1 } = {}) {
+export async function loadDiscovery({ query = '', signal, topic = false, resolvedTopic = null, sort = 'latest', page = 1 } = {}) {
   signal?.throwIfAborted();
   const normalizedSort = normalizeDiscoverySort(sort);
   const snapshot = getDiscoverySnapshot(query, normalizedSort);
@@ -92,8 +90,11 @@ export async function loadDiscovery({ query = '', signal, topic = false, sort = 
   const cardParams = { page, list_rows: PAGE_SIZE, order_key: SORT_KEYS[normalizedSort], order_desc: true };
   let selectedTopic = null;
   if (topic) {
-    const tags = await readWhileActive(client.tags.list(), signal);
-    selectedTopic = findTopic(normalizeTopics(tags), query);
+    selectedTopic = resolvedTopic;
+    if (!selectedTopic) {
+      const tags = await readWhileActive(client.tags.list(), signal);
+      selectedTopic = findTopic(normalizeTopics(tags), query);
+    }
     if (!selectedTopic) return { source: 'live', items: [], topic: null, topicMissing: true };
     cardParams.tag_id = selectedTopic.id;
   } else if (query.trim()) {
